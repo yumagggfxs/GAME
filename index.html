@@ -113,6 +113,7 @@
     </div>
     <div class="hud-row">
       <button class="btn" id="btn-cam">Cam: Moyen</button>
+      <button class="btn" id="btn-wheels">Roues: Auto</button>
       <button class="btn" id="btn-theme">Ambiance: Nuit</button>
       <button class="btn" id="btn-sound">Son: OFF</button>
       <button class="btn" id="btn-reset">Reset</button>
@@ -160,6 +161,7 @@
     const spdEl = document.getElementById('hud-spd');
     const nitroBar = document.getElementById('nitro-bar');
     const camBtn = document.getElementById('btn-cam');
+    const wheelsBtn = document.getElementById('btn-wheels');
     const themeBtn = document.getElementById('btn-theme');
     const soundBtn = document.getElementById('btn-sound');
     const resetBtn = document.getElementById('btn-reset');
@@ -407,50 +409,75 @@
     applyTheme();
     themeBtn.addEventListener('click', () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
 
-    // Voiture unique (./assets/car.glb) + animation réaliste des pneus
+    // Voiture unique (./assets/car.glb) + détection stricte des roues uniquement
     const carRoot = new THREE.Group();
     const chassisGroup = new THREE.Group();
     carRoot.add(chassisGroup);
     scene.add(carRoot);
 
     let fallbackMesh = null;
+    let wheelsAnimEnabled = true;
     const wheelRigs = []; // { steerPivot, spinPivot, baseY, isFront, radius }
 
-    function isWheelName(name) {
-      const n = (name || '').toLowerCase();
-      return /wheel|tire|tyre|pneu|roue|rim|fl|fr|rl|rr|front_l|front_r|rear_l|rear_r|back_l|back_r/.test(n);
-    }
+    wheelsBtn.addEventListener('click', () => {
+      wheelsAnimEnabled = !wheelsAnimEnabled;
+      wheelsBtn.textContent = 'Roues: ' + (wheelsAnimEnabled ? 'Auto' : 'Off');
+      wheelsBtn.classList.toggle('active', !wheelsAnimEnabled);
+    });
 
-    function attachWheelRigs(model) {
+    const WHEEL_NAME_RE = /\b(wheel|tire|tyre|pneu|roue|fl|fr|rl|rr|front_l|front_r|rear_l|rear_r|back_l|back_r)\b/i;
+    const BODY_NAME_RE = /\b(body|chassis|hood|bonnet|door|bumper|roof|glass|window|light|lamp|mirror|spoiler|wing|seat|interior|cockpit|engine|grill|grille|fender|frame|car)\b/i;
+
+    function attachStrictWheelRigs(model) {
       wheelRigs.length = 0;
-      const namedCandidates = [];
+      const carBox = new THREE.Box3().setFromObject(model);
+      const carCenter = new THREE.Vector3(); carBox.getCenter(carCenter);
+      const carSize = new THREE.Vector3(); carBox.getSize(carSize);
+
+      const candidates = [];
       model.traverse((obj) => {
-        if (obj.name && isWheelName(obj.name)) namedCandidates.push(obj);
+        if (!obj.name) return;
+        if (BODY_NAME_RE.test(obj.name) && !WHEEL_NAME_RE.test(obj.name)) return;
+        if (!WHEEL_NAME_RE.test(obj.name)) return;
+
+        // Vérifier qu'il contient au moins un Mesh et n'est pas toute la voiture
+        let hasMesh = false;
+        obj.traverse((c) => { if (c.isMesh) hasMesh = true; });
+        if (!hasMesh) return;
+
+        const box = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3(); box.getSize(size);
+        const center = new THREE.Vector3(); box.getCenter(center);
+
+        // Un pneu doit être compact comparé à la longueur de la voiture
+        const maxSide = Math.max(size.x, size.y, size.z);
+        if (maxSide < 0.25 || maxSide > carSize.z * 0.34) return;
+        // Un pneu est plutôt bas (sous le toit)
+        if (center.y > carCenter.y + carSize.y * 0.25) return;
+
+        candidates.push({ obj, box, size, center, radius: Math.max(0.22, Math.min(size.y, size.z) * 0.5 || 0.42) });
       });
 
-      // Filtrer pour éviter de prendre le parent et ses enfants en double
-      const roots = namedCandidates.filter((cand) => {
-        let p = cand.parent;
+      // Garder uniquement les nœuds racines (pas un parent ET son enfant)
+      const roots = candidates.filter((cand) => {
+        let p = cand.obj.parent;
         while (p && p !== model) {
-          if (namedCandidates.includes(p)) return false;
+          if (candidates.some((c) => c.obj === p)) return false;
           p = p.parent;
         }
         return true;
       });
 
-      const carBox = new THREE.Box3().setFromObject(model);
-      const carCenter = new THREE.Vector3(); carBox.getCenter(carCenter);
-      const carSize = new THREE.Vector3(); carBox.getSize(carSize);
+      // Vérifier la symétrie gauche/droite (au moins 2 roues et max 8)
+      if (roots.length < 2 || roots.length > 8) return false;
 
-      function wrapWheel(node, isFrontOverride) {
+      roots.forEach((item) => {
+        const node = item.obj;
         const parent = node.parent;
         if (!parent) return;
-        const box = new THREE.Box3().setFromObject(node);
-        const center = new THREE.Vector3(); box.getCenter(center);
-        const size = new THREE.Vector3(); box.getSize(size);
-        const radius = Math.max(0.22, Math.min(size.y, size.z) * 0.5 || 0.42);
+        const localCenter = parent.worldToLocal(item.center.clone());
+        const localCarCenter = parent.worldToLocal(carCenter.clone());
 
-        const localCenter = parent.worldToLocal(center.clone());
         const steerPivot = new THREE.Group();
         steerPivot.position.copy(localCenter);
         const spinPivot = new THREE.Group();
@@ -461,35 +488,11 @@
         node.position.sub(localCenter);
         spinPivot.add(node);
 
-        const localCarCenter = parent.worldToLocal(carCenter.clone());
-        const isFront = typeof isFrontOverride === 'boolean'
-          ? isFrontOverride
-          : (localCenter.z >= localCarCenter.z);
-
-        wheelRigs.push({ steerPivot, spinPivot, baseY: localCenter.y, isFront, radius });
-      }
-
-      if (roots.length >= 2) {
-        roots.slice(0, 8).forEach((w) => wrapWheel(w));
-        return;
-      }
-
-      // Secours : détecter les 4 sous-meshes les plus bas et excentrés
-      const meshCandidates = [];
-      model.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const b = new THREE.Box3().setFromObject(obj);
-        const s = new THREE.Vector3(); b.getSize(s);
-        const c = new THREE.Vector3(); b.getCenter(c);
-        const maxSide = Math.max(s.x, s.y, s.z);
-        if (maxSide < carSize.z * 0.45 && c.y < carCenter.y + carSize.y * 0.15 && Math.abs(c.x - carCenter.x) > carSize.x * 0.22) {
-          meshCandidates.push({ obj, c, s });
-        }
+        const isFront = localCenter.z >= localCarCenter.z;
+        wheelRigs.push({ steerPivot, spinPivot, baseY: localCenter.y, isFront, radius: item.radius });
       });
-      if (meshCandidates.length >= 4) {
-        meshCandidates.sort((a, b) => a.c.y - b.c.y);
-        meshCandidates.slice(0, 4).forEach((m) => wrapWheel(m.obj, m.c.z >= carCenter.z));
-      }
+
+      return wheelRigs.length >= 2;
     }
 
     function createFallbackCar() {
@@ -533,15 +536,22 @@
         model.updateMatrixWorld(true);
 
         if (fallbackMesh) { chassisGroup.remove(fallbackMesh); disposeTree(fallbackMesh); fallbackMesh = null; }
-        attachWheelRigs(model);
+        const ok = attachStrictWheelRigs(model);
         chassisGroup.add(model);
-        setStatus(`GLB: car.glb chargée (${wheelRigs.length} pneus animés)`);
+        if (ok) {
+          setStatus(`GLB: car.glb chargée (${wheelRigs.length} roues détectées)`);
+        } else {
+          wheelsAnimEnabled = false;
+          wheelsBtn.textContent = 'Roues: Off';
+          wheelsBtn.classList.add('active');
+          setStatus('GLB: car.glb chargée (roues non séparées → figées)');
+        }
       },
       undefined,
       (err) => {
         fallbackMesh = createFallbackCar();
         chassisGroup.add(fallbackMesh);
-        setStatus('GLB introuvable — secours avec pneus animés', true);
+        setStatus('GLB introuvable — secours avec roues', true);
         console.warn(err);
       }
     );
@@ -682,14 +692,16 @@
       chassisGroup.rotation.x += (pitchTarget - chassisGroup.rotation.x) * Math.min(1, dt * 10);
       chassisGroup.rotation.z += (rollTarget - chassisGroup.rotation.z) * Math.min(1, dt * 10);
 
-      // Animation des pneus (rotation + braquage avant + débattement)
-      const frontSteerAngle = -state.steerVisual * 0.44;
-      const bump = Math.sin(now * 0.016) * Math.min(0.025, Math.abs(state.speed) * 0.0005);
-      for (let i = 0; i < wheelRigs.length; i++) {
-        const w = wheelRigs[i];
-        if (w.isFront) w.steerPivot.rotation.y = frontSteerAngle;
-        w.spinPivot.rotation.x += (state.speed * dt) / w.radius;
-        w.steerPivot.position.y = w.baseY + (w.isFront ? bump : -bump * 0.7);
+      // Animation stricte des roues détectées uniquement
+      if (wheelsAnimEnabled && wheelRigs.length > 0) {
+        const frontSteerAngle = -state.steerVisual * 0.44;
+        const bump = Math.sin(now * 0.016) * Math.min(0.02, Math.abs(state.speed) * 0.0004);
+        for (let i = 0; i < wheelRigs.length; i++) {
+          const w = wheelRigs[i];
+          if (w.isFront) w.steerPivot.rotation.y = frontSteerAngle;
+          w.spinPivot.rotation.x += (state.speed * dt) / w.radius;
+          w.steerPivot.position.y = w.baseY + (w.isFront ? bump : -bump * 0.7);
+        }
       }
 
       carRoot.position.set(state.x, 0, state.z);

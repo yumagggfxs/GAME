@@ -407,16 +407,116 @@
     applyTheme();
     themeBtn.addEventListener('click', () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
 
-    // Voiture unique (./assets/car.glb)
+    // Voiture unique (./assets/car.glb) + animation réaliste des pneus
     const carRoot = new THREE.Group();
+    const chassisGroup = new THREE.Group();
+    carRoot.add(chassisGroup);
     scene.add(carRoot);
+
     let fallbackMesh = null;
+    const wheelRigs = []; // { steerPivot, spinPivot, baseY, isFront, radius }
+
+    function isWheelName(name) {
+      const n = (name || '').toLowerCase();
+      return /wheel|tire|tyre|pneu|roue|rim|fl|fr|rl|rr|front_l|front_r|rear_l|rear_r|back_l|back_r/.test(n);
+    }
+
+    function attachWheelRigs(model) {
+      wheelRigs.length = 0;
+      const namedCandidates = [];
+      model.traverse((obj) => {
+        if (obj.name && isWheelName(obj.name)) namedCandidates.push(obj);
+      });
+
+      // Filtrer pour éviter de prendre le parent et ses enfants en double
+      const roots = namedCandidates.filter((cand) => {
+        let p = cand.parent;
+        while (p && p !== model) {
+          if (namedCandidates.includes(p)) return false;
+          p = p.parent;
+        }
+        return true;
+      });
+
+      const carBox = new THREE.Box3().setFromObject(model);
+      const carCenter = new THREE.Vector3(); carBox.getCenter(carCenter);
+      const carSize = new THREE.Vector3(); carBox.getSize(carSize);
+
+      function wrapWheel(node, isFrontOverride) {
+        const parent = node.parent;
+        if (!parent) return;
+        const box = new THREE.Box3().setFromObject(node);
+        const center = new THREE.Vector3(); box.getCenter(center);
+        const size = new THREE.Vector3(); box.getSize(size);
+        const radius = Math.max(0.22, Math.min(size.y, size.z) * 0.5 || 0.42);
+
+        const localCenter = parent.worldToLocal(center.clone());
+        const steerPivot = new THREE.Group();
+        steerPivot.position.copy(localCenter);
+        const spinPivot = new THREE.Group();
+        steerPivot.add(spinPivot);
+
+        parent.add(steerPivot);
+        parent.remove(node);
+        node.position.sub(localCenter);
+        spinPivot.add(node);
+
+        const localCarCenter = parent.worldToLocal(carCenter.clone());
+        const isFront = typeof isFrontOverride === 'boolean'
+          ? isFrontOverride
+          : (localCenter.z >= localCarCenter.z);
+
+        wheelRigs.push({ steerPivot, spinPivot, baseY: localCenter.y, isFront, radius });
+      }
+
+      if (roots.length >= 2) {
+        roots.slice(0, 8).forEach((w) => wrapWheel(w));
+        return;
+      }
+
+      // Secours : détecter les 4 sous-meshes les plus bas et excentrés
+      const meshCandidates = [];
+      model.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const b = new THREE.Box3().setFromObject(obj);
+        const s = new THREE.Vector3(); b.getSize(s);
+        const c = new THREE.Vector3(); b.getCenter(c);
+        const maxSide = Math.max(s.x, s.y, s.z);
+        if (maxSide < carSize.z * 0.45 && c.y < carCenter.y + carSize.y * 0.15 && Math.abs(c.x - carCenter.x) > carSize.x * 0.22) {
+          meshCandidates.push({ obj, c, s });
+        }
+      });
+      if (meshCandidates.length >= 4) {
+        meshCandidates.sort((a, b) => a.c.y - b.c.y);
+        meshCandidates.slice(0, 4).forEach((m) => wrapWheel(m.obj, m.c.z >= carCenter.z));
+      }
+    }
 
     function createFallbackCar() {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.28 })); body.position.y = 0.72;
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 2.0), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 })); cab.position.set(0, 1.38, -0.2);
-      g.add(body, cab); return g;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 4.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.28 })); body.position.y = 0.78;
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 2.0), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 })); cab.position.set(0, 1.44, -0.2);
+      g.add(body, cab);
+
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+      const coords = [
+        [-1.08, 0.44, 1.35, true],
+        [1.08, 0.44, 1.35, true],
+        [-1.08, 0.44, -1.35, false],
+        [1.08, 0.44, -1.35, false]
+      ];
+      coords.forEach(([wx, wy, wz, isFront]) => {
+        const steerPivot = new THREE.Group(); steerPivot.position.set(wx, wy, wz);
+        const spinPivot = new THREE.Group();
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.34, 16), tireMat); tire.rotation.z = Math.PI / 2;
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.36, 10), rimMat); rim.rotation.z = Math.PI / 2;
+        spinPivot.add(tire, rim);
+        steerPivot.add(spinPivot);
+        g.add(steerPivot);
+        wheelRigs.push({ steerPivot, spinPivot, baseY: wy, isFront, radius: 0.44 });
+      });
+      return g;
     }
 
     const loader = new GLTFLoader();
@@ -430,14 +530,18 @@
         model.scale.setScalar(4.4 / maxDim);
         box.setFromObject(model);
         model.position.y = -box.min.y;
-        if (fallbackMesh) { carRoot.remove(fallbackMesh); disposeTree(fallbackMesh); fallbackMesh = null; }
-        carRoot.add(model);
-        setStatus('GLB: ./assets/car.glb chargée');
+        model.updateMatrixWorld(true);
+
+        if (fallbackMesh) { chassisGroup.remove(fallbackMesh); disposeTree(fallbackMesh); fallbackMesh = null; }
+        attachWheelRigs(model);
+        chassisGroup.add(model);
+        setStatus(`GLB: car.glb chargée (${wheelRigs.length} pneus animés)`);
       },
       undefined,
       (err) => {
-        fallbackMesh = createFallbackCar(); carRoot.add(fallbackMesh);
-        setStatus('GLB introuvable (./assets/car.glb) — secours actif', true);
+        fallbackMesh = createFallbackCar();
+        chassisGroup.add(fallbackMesh);
+        setStatus('GLB introuvable — secours avec pneus animés', true);
         console.warn(err);
       }
     );
@@ -452,7 +556,7 @@
       { label: 'Cinéma', dist: 9.5, height: 3.9, lookFwd: 5.0, side: 7.5 }
     ];
     let camIdx = 0;
-    let zoomFactor = 1.0; // 0.55 (très près) à 1.85 (très loin)
+    let zoomFactor = 1.0;
 
     function updateZoomLabel() { zoomLabel.textContent = zoomFactor.toFixed(1) + 'x'; }
     updateZoomLabel();
@@ -463,15 +567,13 @@
     });
     document.getElementById('zoom-in').addEventListener('click', () => { zoomFactor = Math.max(0.55, zoomFactor - 0.15); updateZoomLabel(); });
     document.getElementById('zoom-out').addEventListener('click', () => { zoomFactor = Math.min(1.85, zoomFactor + 0.15); updateZoomLabel(); });
-
-    // Molette souris pour zoomer
     window.addEventListener('wheel', (e) => {
       zoomFactor = Math.max(0.55, Math.min(1.85, zoomFactor + (e.deltaY > 0 ? 0.12 : -0.12)));
       updateZoomLabel();
     }, { passive: true });
 
-    // Contrôles pédales & clavier
-    const input = { steer: 0, gas: false, brake: false, nitro: false, paused: false };
+    // Contrôles pédales & pause
+    const input = { gas: false, brake: false, nitro: false, paused: false };
     pauseBtn.addEventListener('click', () => {
       input.paused = !input.paused;
       pauseBtn.textContent = input.paused ? 'Play' : 'Pause';
@@ -488,15 +590,10 @@
     bindHold(nitroEl, 'nitro');
 
     // Volant physique (delta angulaire relatif + butée + retour au centre)
-    const MAX_WHEEL_RAD = 2.4; // ~137° visuel
-    let wheelAngle = 0; // négatif = gauche, positif = droite
-    let wheelPointerId = null;
-    let wheelCenter = { x: 0, y: 0 };
-    let lastPointerAngle = 0;
+    const MAX_WHEEL_RAD = 2.4;
+    let wheelAngle = 0, wheelPointerId = null, wheelCenter = { x: 0, y: 0 }, lastPointerAngle = 0;
 
-    function pointerAngle(e) {
-      return Math.atan2(e.clientY - wheelCenter.y, e.clientX - wheelCenter.x);
-    }
+    function pointerAngle(e) { return Math.atan2(e.clientY - wheelCenter.y, e.clientX - wheelCenter.x); }
     function shortestAngleDelta(a, b) {
       let d = a - b;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -505,14 +602,11 @@
     }
 
     wheelEl.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      wheelPointerId = e.pointerId;
-      wheelEl.setPointerCapture(e.pointerId);
+      e.preventDefault(); wheelPointerId = e.pointerId; wheelEl.setPointerCapture(e.pointerId);
       const r = wheelEl.getBoundingClientRect();
       wheelCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       lastPointerAngle = pointerAngle(e);
     });
-
     wheelEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== wheelPointerId) return;
       const cur = pointerAngle(e);
@@ -520,17 +614,13 @@
       lastPointerAngle = cur;
       wheelAngle = Math.max(-MAX_WHEEL_RAD, Math.min(MAX_WHEEL_RAD, wheelAngle + delta));
     });
-
-    const releaseWheel = (e) => {
-      if (e.pointerId !== wheelPointerId) return;
-      wheelPointerId = null;
-    };
+    const releaseWheel = (e) => { if (e.pointerId === wheelPointerId) wheelPointerId = null; };
     wheelEl.addEventListener('pointerup', releaseWheel);
     wheelEl.addEventListener('pointercancel', releaseWheel);
 
     // Physique voiture
-    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100 };
-    resetBtn.addEventListener('click', () => { state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; wheelAngle = 0; });
+    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0 };
+    resetBtn.addEventListener('click', () => { state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; wheelAngle = 0; state.steerVisual = 0; });
 
     let last = performance.now();
     const camTarget = new THREE.Vector3();
@@ -543,18 +633,18 @@
       last = now;
       if (input.paused) { renderer.render(scene, camera); return; }
 
-      // Retour élastique doux du volant quand relâché
       if (wheelPointerId === null) {
         wheelAngle *= Math.pow(0.0015, dt);
         if (Math.abs(wheelAngle) < 0.005) wheelAngle = 0;
       }
       wheelEl.style.transform = `rotate(${wheelAngle}rad)`;
 
-      // Normalisation [-1..1] : + = droite, - = gauche
       const steerNorm = Math.max(-1, Math.min(1, wheelAngle / (MAX_WHEEL_RAD * 0.72)));
+      state.steerVisual += (steerNorm - state.steerVisual) * Math.min(1, dt * 14);
 
       const nitroOn = input.nitro && state.nitro > 2;
       const maxSpd = nitroOn ? 62 : 44;
+      const prevSpeed = state.speed;
       if (nitroOn) state.nitro = Math.max(0, state.nitro - 25 * dt);
       else state.nitro = Math.min(100, state.nitro + 10 * dt);
 
@@ -563,11 +653,9 @@
       if (!input.gas && !nitroOn && !input.brake) state.speed *= Math.pow(0.32, dt);
       state.speed = Math.max(-18, Math.min(maxSpd, state.speed));
 
-      // Braquage lié à la vitesse (plus réactif à basse vitesse, plus stable à haute vitesse)
       if (Math.abs(state.speed) > 0.25) {
         const speedFactor = 1.0 - Math.min(0.45, Math.abs(state.speed) / 95);
         const dir = state.speed >= 0 ? 1 : -1;
-        // Convention Three.js : rotation Y négative = droite, positive = gauche
         state.yaw -= steerNorm * 2.45 * speedFactor * dt * dir;
       }
 
@@ -587,6 +675,23 @@
         state.x = nx; state.z = nz;
       }
 
+      // Micro-suspension / tangage réaliste
+      const accel = (state.speed - prevSpeed) / dt;
+      const pitchTarget = Math.max(-0.045, Math.min(0.045, -accel * 0.0012));
+      const rollTarget = Math.max(-0.05, Math.min(0.05, state.steerVisual * (Math.abs(state.speed) / 55) * 0.05));
+      chassisGroup.rotation.x += (pitchTarget - chassisGroup.rotation.x) * Math.min(1, dt * 10);
+      chassisGroup.rotation.z += (rollTarget - chassisGroup.rotation.z) * Math.min(1, dt * 10);
+
+      // Animation des pneus (rotation + braquage avant + débattement)
+      const frontSteerAngle = -state.steerVisual * 0.44;
+      const bump = Math.sin(now * 0.016) * Math.min(0.025, Math.abs(state.speed) * 0.0005);
+      for (let i = 0; i < wheelRigs.length; i++) {
+        const w = wheelRigs[i];
+        if (w.isFront) w.steerPivot.rotation.y = frontSteerAngle;
+        w.spinPivot.rotation.x += (state.speed * dt) / w.radius;
+        w.steerPivot.position.y = w.baseY + (w.isFront ? bump : -bump * 0.7);
+      }
+
       carRoot.position.set(state.x, 0, state.z);
       carRoot.rotation.y = state.yaw;
 
@@ -596,7 +701,7 @@
 
       const preset = CAM_PRESETS[camIdx];
       const sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
-      const rx = cy, rz = -sy; // vecteur droite de la voiture
+      const rx = cy, rz = -sy;
 
       if (preset.label === 'Capot') {
         camera.position.set(state.x + sy * 1.4, preset.height, state.z + cy * 1.4);

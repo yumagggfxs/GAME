@@ -28,7 +28,7 @@
       border-radius: 10px; padding: 6px 10px; font-size: 11px; font-weight: 700;
     }
     .card strong { color: var(--blue); font-size: 14px; }
-    #nitro-wrap { width: 78px; height: 6px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 3px; }
+    #nitro-wrap { width: 74px; height: 6px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 3px; }
     #nitro-bar { width: 100%; height: 100%; background: linear-gradient(90deg, var(--blue), var(--purple)); }
 
     .btn {
@@ -37,11 +37,22 @@
     }
     .btn.active { border-color: var(--purple); background: rgba(168, 85, 247, 0.25); }
 
+    #zoom-box {
+      position: fixed; top: 52px; right: 12px; z-index: 21;
+      display: flex; align-items: center; gap: 5px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 8px; font-size: 10.5px; font-weight: 800; pointer-events: auto;
+    }
+    #zoom-box button {
+      width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.9); color: #fff; font-weight: 900; cursor: pointer;
+    }
+
     #glb-status {
       position: fixed; top: 52px; left: 12px; z-index: 21;
       background: rgba(11, 18, 32, 0.92); border: 1px solid var(--border);
       color: #bae6fd; border-radius: 999px; padding: 4px 10px; font-size: 10.5px; font-weight: 700;
-      pointer-events: none; max-width: 78vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      pointer-events: none; max-width: 65vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
     #controls {
@@ -49,15 +60,29 @@
       display: flex; justify-content: space-between; align-items: flex-end;
       z-index: 22; pointer-events: none;
     }
-    #wheel-wrap { width: 124px; height: 124px; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
-    #wheel {
-      width: 114px; height: 114px; border-radius: 50%; border: 9px solid #e2e8f0;
-      background: radial-gradient(circle, rgba(15, 23, 42, 0.45) 54%, transparent 55%);
-      box-shadow: inset 0 0 0 4px #1e293b, 0 8px 22px rgba(0, 0, 0, 0.55);
-      position: relative; transform: rotate(0deg);
+    #wheel-wrap {
+      width: 132px; height: 132px; pointer-events: auto;
+      display: flex; align-items: center; justify-content: center; position: relative;
     }
-    #wheel::before { content: ""; position: absolute; left: 5px; right: 5px; top: 50%; height: 9px; background: #e2e8f0; transform: translateY(-50%); border-radius: 4px; }
-    #wheel::after { content: ""; position: absolute; top: 4px; left: 50%; width: 12px; height: 20px; background: var(--blue); transform: translateX(-50%); border-radius: 4px; }
+    #wheel {
+      width: 122px; height: 122px; border-radius: 50%; border: 9px solid #e2e8f0;
+      background: radial-gradient(circle, rgba(15, 23, 42, 0.55) 52%, transparent 53%);
+      box-shadow: inset 0 0 0 4px #1e293b, 0 8px 22px rgba(0, 0, 0, 0.55);
+      position: relative; transform: rotate(0deg); will-change: transform;
+    }
+    #wheel::before {
+      content: ""; position: absolute; left: 6px; right: 6px; top: 50%; height: 9px;
+      background: #e2e8f0; transform: translateY(-50%); border-radius: 4px;
+    }
+    #wheel::after {
+      content: ""; position: absolute; top: 3px; left: 50%; width: 14px; height: 22px;
+      background: #ef4444; transform: translateX(-50%); border-radius: 4px;
+    }
+    #wheel-center-cap {
+      position: absolute; width: 32px; height: 32px; border-radius: 50%;
+      background: #0f172a; border: 2px solid var(--blue); pointer-events: none;
+      display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 900; color: #bae6fd;
+    }
 
     .pedals { display: flex; gap: 10px; pointer-events: auto; align-items: flex-end; }
     .pad {
@@ -75,9 +100,7 @@
       background: rgba(7, 11, 20, 0.94); align-items: center; justify-content: center;
       text-align: center; padding: 24px; font-size: 16px; font-weight: 800;
     }
-    @media (orientation: portrait) {
-      #rotate-hint { display: flex; }
-    }
+    @media (orientation: portrait) { #rotate-hint { display: flex; } }
   </style>
 </head>
 <body>
@@ -89,7 +112,7 @@
       <div class="card">NITRO<div id="nitro-wrap"><div id="nitro-bar"></div></div></div>
     </div>
     <div class="hud-row">
-      <button class="btn" id="btn-cam">Cam: Suivi</button>
+      <button class="btn" id="btn-cam">Cam: Moyen</button>
       <button class="btn" id="btn-theme">Ambiance: Nuit</button>
       <button class="btn" id="btn-sound">Son: OFF</button>
       <button class="btn" id="btn-reset">Reset</button>
@@ -99,8 +122,17 @@
 
   <div id="glb-status">GLB: chargement ./assets/car.glb...</div>
 
+  <div id="zoom-box">
+    <button id="zoom-in" title="Zoomer (près)">+</button>
+    <span id="zoom-label">1.0x</span>
+    <button id="zoom-out" title="Dézoomer (loin)">-</button>
+  </div>
+
   <div id="controls">
-    <div id="wheel-wrap"><div id="wheel"></div></div>
+    <div id="wheel-wrap">
+      <div id="wheel"></div>
+      <div id="wheel-center-cap">DIR</div>
+    </div>
     <div class="pedals">
       <div class="pad" id="pad-brake">FREIN</div>
       <div class="pad" id="pad-gas">GAZ</div>
@@ -132,6 +164,7 @@
     const soundBtn = document.getElementById('btn-sound');
     const resetBtn = document.getElementById('btn-reset');
     const pauseBtn = document.getElementById('btn-pause');
+    const zoomLabel = document.getElementById('zoom-label');
     const wheelEl = document.getElementById('wheel');
     const gasEl = document.getElementById('pad-gas');
     const brakeEl = document.getElementById('pad-brake');
@@ -151,9 +184,7 @@
           const mats = Array.isArray(o.material) ? o.material : [o.material];
           mats.forEach((m) => {
             if (!m) return;
-            for (const k of Object.keys(m)) {
-              if (m[k]?.isTexture) m[k].dispose();
-            }
+            for (const k of Object.keys(m)) if (m[k]?.isTexture) m[k].dispose();
             m.dispose();
           });
         }
@@ -194,7 +225,7 @@
 
     // Scène & Rendu
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(62, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.2, 820);
+    const camera = new THREE.PerspectiveCamera(60, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.15, 850);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -202,13 +233,10 @@
 
     let contextLost = false;
     renderer.domElement.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      contextLost = true;
-      setStatus('ERR: contexte WebGL perdu (recharge la page)', true);
+      e.preventDefault(); contextLost = true; setStatus('ERR: contexte WebGL perdu', true);
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => {
-      contextLost = false;
-      setStatus('WebGL restauré');
+      contextLost = false; setStatus('WebGL restauré');
     });
 
     const THEMES = [
@@ -223,7 +251,6 @@
     sun.position.set(90, 140, 75);
     scene.add(hemi, sun);
 
-    // Étoiles légères
     const starCount = 420;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -240,26 +267,19 @@
 
     const groundMat = new THREE.MeshStandardMaterial({ color: 0x0b1622, roughness: 0.94 });
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.18;
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.18;
     scene.add(ground);
 
-    // Texture de route détaillée
     function makeRoadTexture() {
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#161f2e'; ctx.fillRect(0, 0, 256, 256);
-      // Grain léger
       ctx.fillStyle = 'rgba(255,255,255,0.03)';
       for (let i = 0; i < 450; i++) ctx.fillRect((i * 73) % 256, (i * 137) % 256, 2, 2);
-      // Accotements & lignes de rive
       ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 10, 256); ctx.fillRect(246, 0, 10, 256);
       ctx.fillStyle = '#f8fafc'; ctx.fillRect(10, 0, 6, 256); ctx.fillRect(240, 0, 6, 256);
-      // Voies
       ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
       for (let y = 12; y < 256; y += 64) { ctx.fillRect(84, y, 4, 34); ctx.fillRect(168, y, 4, 34); }
-      // Médian jaune
       ctx.fillStyle = '#f59e0b';
       for (let y = 0; y < 256; y += 48) ctx.fillRect(125, y, 6, 26);
       const tex = new THREE.CanvasTexture(c);
@@ -271,16 +291,14 @@
     function makeTowerTexture(facadeHex, winHex) {
       const k = facadeHex + '_' + winHex;
       if (towerTexCache.has(k)) return towerTexCache.get(k);
-      const c = document.createElement('canvas');
-      c.width = 128; c.height = 192;
+      const c = document.createElement('canvas'); c.width = 128; c.height = 192;
       const ctx = c.getContext('2d');
       ctx.fillStyle = facadeHex; ctx.fillRect(0, 0, 128, 192);
       ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
       for (let x = 0; x < 128; x += 32) ctx.fillRect(x, 0, 4, 192);
       for (let y = 12; y < 180; y += 22) {
         for (let x = 9; x < 118; x += 28) {
-          const lit = ((x * 11 + y * 17) % 6) > 1;
-          ctx.fillStyle = lit ? winHex : '#090f1a';
+          ctx.fillStyle = ((x * 11 + y * 17) % 6) > 1 ? winHex : '#090f1a';
           ctx.fillRect(x, y, 16, 11);
         }
       }
@@ -290,9 +308,7 @@
       return tex;
     }
 
-    // Ville & Routes (grille urbaine soignée)
-    const roadTex = makeRoadTexture();
-    const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78, metalness: 0.12 });
+    const roadMat = new THREE.MeshStandardMaterial({ map: makeRoadTexture(), roughness: 0.78, metalness: 0.12 });
     const sideMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
     const curbRed = new THREE.MeshStandardMaterial({ color: 0xef4444 });
     const curbWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
@@ -305,57 +321,36 @@
     const houseWalls = [0xe2e8f0, 0xfef3c7, 0xdbeafe, 0xd1fae5];
     const houseRoofs = [0x991b1b, 0x7c2d12, 0x1e3a8a, 0x374151];
 
-    const step = 76;
-    const roadW = 18;
-    const halfR = roadW / 2;
-
+    const step = 76, roadW = 18, halfR = roadW / 2;
     for (let i = -228; i <= 228; i += step) {
-      const rH = new THREE.Mesh(new THREE.PlaneGeometry(608, roadW), roadMat);
-      rH.rotation.x = -Math.PI / 2; rH.position.set(0, 0.02, i);
-      const rV = new THREE.Mesh(new THREE.PlaneGeometry(roadW, 608), roadMat);
-      rV.rotation.x = -Math.PI / 2; rV.position.set(i, 0.02, 0);
-
-      const sH = new THREE.Mesh(new THREE.PlaneGeometry(608, roadW + 8), sideMat);
-      sH.rotation.x = -Math.PI / 2; sH.position.set(0, 0.005, i);
-      const sV = new THREE.Mesh(new THREE.PlaneGeometry(roadW + 8, 608), sideMat);
-      sV.rotation.x = -Math.PI / 2; sV.position.set(i, 0.005, 0);
+      const rH = new THREE.Mesh(new THREE.PlaneGeometry(608, roadW), roadMat); rH.rotation.x = -Math.PI / 2; rH.position.set(0, 0.02, i);
+      const rV = new THREE.Mesh(new THREE.PlaneGeometry(roadW, 608), roadMat); rV.rotation.x = -Math.PI / 2; rV.position.set(i, 0.02, 0);
+      const sH = new THREE.Mesh(new THREE.PlaneGeometry(608, roadW + 8), sideMat); sH.rotation.x = -Math.PI / 2; sH.position.set(0, 0.005, i);
+      const sV = new THREE.Mesh(new THREE.PlaneGeometry(roadW + 8, 608), sideMat); sV.rotation.x = -Math.PI / 2; sV.position.set(i, 0.005, 0);
       scene.add(sH, sV, rH, rV);
-
-      // Passages piétons aux intersections
       for (let j = -228; j <= 228; j += step) {
         for (let o = -6.5; o <= 6.5; o += 2.6) {
-          const z1 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.9), zebraMat);
-          z1.rotation.x = -Math.PI / 2; z1.position.set(i + o, 0.05, j + halfR + 1.6);
-          const z2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.6), zebraMat);
-          z2.rotation.x = -Math.PI / 2; z2.position.set(i + halfR + 1.6, 0.05, j + o);
+          const z1 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.9), zebraMat); z1.rotation.x = -Math.PI / 2; z1.position.set(i + o, 0.05, j + halfR + 1.6);
+          const z2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.6), zebraMat); z2.rotation.x = -Math.PI / 2; z2.position.set(i + halfR + 1.6, 0.05, j + o);
           scene.add(z1, z2);
         }
       }
     }
 
-    const lampBulbs = [];
-    const towerRecords = [];
-    const colliders = [];
-
+    const lampBulbs = [], towerRecords = [], colliders = [];
     function makeTree(s = 1) {
       const g = new THREE.Group();
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * s, 0.44 * s, 3.2 * s, 7), trunkMat); tr.position.y = 1.6 * s;
       const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2 * s, 1), leafDark); b1.position.y = 4.3 * s;
       const b2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5 * s, 1), leafLight); b2.position.y = 5.8 * s;
-      g.add(tr, b1, b2);
-      return g;
+      g.add(tr, b1, b2); return g;
     }
-
     function makeHouse(seed) {
       const g = new THREE.Group();
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.4, 8.2), new THREE.MeshStandardMaterial({ color: houseWalls[seed % houseWalls.length], roughness: 0.78 }));
-      wall.position.y = 2.2;
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 2.8, 4), new THREE.MeshStandardMaterial({ color: houseRoofs[seed % houseRoofs.length], roughness: 0.68 }));
-      roof.rotation.y = Math.PI / 4; roof.position.y = 5.7;
-      g.add(wall, roof);
-      return g;
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.4, 8.2), new THREE.MeshStandardMaterial({ color: houseWalls[seed % houseWalls.length], roughness: 0.78 })); wall.position.y = 2.2;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 2.8, 4), new THREE.MeshStandardMaterial({ color: houseRoofs[seed % houseRoofs.length], roughness: 0.68 })); roof.rotation.y = Math.PI / 4; roof.position.y = 5.7;
+      g.add(wall, roof); return g;
     }
-
     function makeTower(seed, h) {
       const g = new THREE.Group();
       const mat = new THREE.MeshStandardMaterial({ map: makeTowerTexture('#131c2e', '#fde68a'), roughness: 0.45, metalness: 0.35 });
@@ -368,8 +363,7 @@
         const bc = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 })); bc.position.y = 5.5 + h + 6.6;
         g.add(sp, bc);
       }
-      towerRecords.push({ mat });
-      return g;
+      towerRecords.push({ mat }); return g;
     }
 
     let seed = 1;
@@ -378,59 +372,33 @@
         if (Math.hypot(gx, gz) < 46) continue;
         seed++;
         const kind = seed % 5;
-        if (kind === 0) {
-          const tree = makeTree(1.1); tree.position.set(gx, 0, gz);
-          scene.add(tree);
-          colliders.push({ x: gx, z: gz, hw: 2.5, hd: 2.5 });
-        } else if (kind === 2) {
-          const house = makeHouse(seed); house.position.set(gx, 0, gz);
-          scene.add(house);
-          colliders.push({ x: gx, z: gz, hw: 5.5, hd: 4.8 });
-        } else {
-          const h = 22 + (seed * 11) % 48;
-          const tower = makeTower(seed, h); tower.position.set(gx, 0, gz);
-          scene.add(tower);
-          colliders.push({ x: gx, z: gz, hw: 8.6, hd: 8.6 });
-        }
+        if (kind === 0) { const t = makeTree(1.1); t.position.set(gx, 0, gz); scene.add(t); colliders.push({ x: gx, z: gz, hw: 2.5, hd: 2.5 }); }
+        else if (kind === 2) { const h = makeHouse(seed); h.position.set(gx, 0, gz); scene.add(h); colliders.push({ x: gx, z: gz, hw: 5.5, hd: 4.8 }); }
+        else { const h = 22 + (seed * 11) % 48; const t = makeTower(seed, h); t.position.set(gx, 0, gz); scene.add(t); colliders.push({ x: gx, z: gz, hw: 8.6, hd: 8.6 }); }
       }
     }
 
-    // Bordures, glissières et lampadaires double bras le long des axes
     for (let i = -240; i <= 240; i += 24) {
       [-1, 1].forEach((side) => {
-        const cH = new THREE.Mesh(new THREE.BoxGeometry(10, 0.36, 0.7), (i / 24) % 2 === 0 ? curbRed : curbWhite);
-        cH.position.set(i, 0.18, side * (halfR + 0.35));
-        const rH = new THREE.Mesh(new THREE.BoxGeometry(12, 0.65, 0.25), railMat);
-        rH.position.set(i, 0.55, side * (halfR + 4.1));
+        const cH = new THREE.Mesh(new THREE.BoxGeometry(10, 0.36, 0.7), (i / 24) % 2 === 0 ? curbRed : curbWhite); cH.position.set(i, 0.18, side * (halfR + 0.35));
+        const rH = new THREE.Mesh(new THREE.BoxGeometry(12, 0.65, 0.25), railMat); rH.position.set(i, 0.55, side * (halfR + 4.1));
         scene.add(cH, rH);
-
         if (Math.abs(i) % 48 === 0) {
           const p = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 9.5, 6), poleMat); p.position.set(i, 4.75, side * (halfR + 2.2));
           const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 3.2), poleMat); arm.position.set(i, 9.5, side * (halfR + 1.2));
           const bMat = new THREE.MeshBasicMaterial({ color: 0xffe8a3 });
           const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 8), bMat); bulb.position.set(i, 9.4, side * (halfR + 0.2));
-          scene.add(p, arm, bulb);
-          lampBulbs.push(bMat);
+          scene.add(p, arm, bulb); lampBulbs.push(bMat);
         }
       });
     }
 
-    // Arche de départ
-    const arch = new THREE.Group();
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(roadW + 4, 1.5, 1.4), new THREE.MeshBasicMaterial({ color: 0x38bdf8 })); bar.position.y = 7.6;
-    const pL = new THREE.Mesh(new THREE.BoxGeometry(1.2, 8.0, 1.2), poleMat); pL.position.set(-halfR - 1, 4, 0);
-    const pR = pL.clone(); pR.position.x = halfR + 1;
-    arch.add(bar, pL, pR); arch.position.set(0, 0, 18);
-    scene.add(arch);
-
     function applyTheme() {
       const t = THEMES[themeIdx];
-      scene.background = new THREE.Color(t.sky);
-      scene.fog = new THREE.FogExp2(t.fog, 0.0033);
+      scene.background = new THREE.Color(t.sky); scene.fog = new THREE.FogExp2(t.fog, 0.0033);
       groundMat.color.setHex(t.ground);
       hemi.color.setHex(t.hemiTop); hemi.groundColor.setHex(t.hemiBot); hemi.intensity = t.hemiI;
-      sun.color.setHex(t.sun); sun.intensity = t.sunI;
-      starMat.opacity = t.stars;
+      sun.color.setHex(t.sun); sun.intensity = t.sunI; starMat.opacity = t.stars;
       lampBulbs.forEach((b) => b.color.setHex(t.lamp));
       const tex = makeTowerTexture(t.facade, t.win);
       towerRecords.forEach((rec) => { rec.mat.map = tex; rec.mat.needsUpdate = true; });
@@ -446,12 +414,9 @@
 
     function createFallbackCar() {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.28 }));
-      body.position.y = 0.72;
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 2.0), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 }));
-      cab.position.set(0, 1.38, -0.2);
-      g.add(body, cab);
-      return g;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.28 })); body.position.y = 0.72;
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 2.0), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 })); cab.position.set(0, 1.38, -0.2);
+      g.add(body, cab); return g;
     }
 
     const loader = new GLTFLoader();
@@ -471,20 +436,42 @@
       },
       undefined,
       (err) => {
-        fallbackMesh = createFallbackCar();
-        carRoot.add(fallbackMesh);
+        fallbackMesh = createFallbackCar(); carRoot.add(fallbackMesh);
         setStatus('GLB introuvable (./assets/car.glb) — secours actif', true);
         console.warn(err);
       }
     );
 
-    // Contrôles
-    const input = { steer: 0, gas: false, brake: false, nitro: false, paused: false, cam: 0 };
-    const camNames = ['Suivi', 'Capot', 'Aérienne', 'Cinéma'];
+    // Caméras & Zoom continu
+    const CAM_PRESETS = [
+      { label: 'Moyen', dist: 8.5, height: 3.6, lookFwd: 7.5 },
+      { label: 'Près', dist: 5.2, height: 2.3, lookFwd: 8.0 },
+      { label: 'Loin', dist: 15.5, height: 6.8, lookFwd: 9.0 },
+      { label: 'Capot', dist: -1.4, height: 1.85, lookFwd: 22.0 },
+      { label: 'Aérienne', dist: 0.1, height: 42.0, lookFwd: 0.0 },
+      { label: 'Cinéma', dist: 9.5, height: 3.9, lookFwd: 5.0, side: 7.5 }
+    ];
+    let camIdx = 0;
+    let zoomFactor = 1.0; // 0.55 (très près) à 1.85 (très loin)
+
+    function updateZoomLabel() { zoomLabel.textContent = zoomFactor.toFixed(1) + 'x'; }
+    updateZoomLabel();
+
     camBtn.addEventListener('click', () => {
-      input.cam = (input.cam + 1) % camNames.length;
-      camBtn.textContent = 'Cam: ' + camNames[input.cam];
+      camIdx = (camIdx + 1) % CAM_PRESETS.length;
+      camBtn.textContent = 'Cam: ' + CAM_PRESETS[camIdx].label;
     });
+    document.getElementById('zoom-in').addEventListener('click', () => { zoomFactor = Math.max(0.55, zoomFactor - 0.15); updateZoomLabel(); });
+    document.getElementById('zoom-out').addEventListener('click', () => { zoomFactor = Math.min(1.85, zoomFactor + 0.15); updateZoomLabel(); });
+
+    // Molette souris pour zoomer
+    window.addEventListener('wheel', (e) => {
+      zoomFactor = Math.max(0.55, Math.min(1.85, zoomFactor + (e.deltaY > 0 ? 0.12 : -0.12)));
+      updateZoomLabel();
+    }, { passive: true });
+
+    // Contrôles pédales & clavier
+    const input = { steer: 0, gas: false, brake: false, nitro: false, paused: false };
     pauseBtn.addEventListener('click', () => {
       input.paused = !input.paused;
       pauseBtn.textContent = input.paused ? 'Play' : 'Pause';
@@ -500,31 +487,50 @@
     bindHold(brakeEl, 'brake');
     bindHold(nitroEl, 'nitro');
 
-    let wheelId = null, wheelCenter = { x: 0, y: 0 };
+    // Volant physique (delta angulaire relatif + butée + retour au centre)
+    const MAX_WHEEL_RAD = 2.4; // ~137° visuel
+    let wheelAngle = 0; // négatif = gauche, positif = droite
+    let wheelPointerId = null;
+    let wheelCenter = { x: 0, y: 0 };
+    let lastPointerAngle = 0;
+
+    function pointerAngle(e) {
+      return Math.atan2(e.clientY - wheelCenter.y, e.clientX - wheelCenter.x);
+    }
+    function shortestAngleDelta(a, b) {
+      let d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+
     wheelEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      wheelId = e.pointerId;
+      wheelPointerId = e.pointerId;
       wheelEl.setPointerCapture(e.pointerId);
       const r = wheelEl.getBoundingClientRect();
       wheelCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      lastPointerAngle = pointerAngle(e);
     });
+
     wheelEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== wheelId) return;
-      const angle = Math.atan2(e.clientY - wheelCenter.y, e.clientX - wheelCenter.x) + Math.PI / 2;
-      const clamped = Math.max(-2.1, Math.min(2.1, angle));
-      input.steer = Math.max(-1, Math.min(1, clamped / 1.35));
-      wheelEl.style.transform = `rotate(${clamped}rad)`;
+      if (e.pointerId !== wheelPointerId) return;
+      const cur = pointerAngle(e);
+      const delta = shortestAngleDelta(cur, lastPointerAngle);
+      lastPointerAngle = cur;
+      wheelAngle = Math.max(-MAX_WHEEL_RAD, Math.min(MAX_WHEEL_RAD, wheelAngle + delta));
     });
+
     const releaseWheel = (e) => {
-      if (e.pointerId !== wheelId) return;
-      wheelId = null; input.steer = 0; wheelEl.style.transform = 'rotate(0deg)';
+      if (e.pointerId !== wheelPointerId) return;
+      wheelPointerId = null;
     };
     wheelEl.addEventListener('pointerup', releaseWheel);
     wheelEl.addEventListener('pointercancel', releaseWheel);
 
     // Physique voiture
     const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100 };
-    resetBtn.addEventListener('click', () => { state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; });
+    resetBtn.addEventListener('click', () => { state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; wheelAngle = 0; });
 
     let last = performance.now();
     const camTarget = new THREE.Vector3();
@@ -537,19 +543,32 @@
       last = now;
       if (input.paused) { renderer.render(scene, camera); return; }
 
+      // Retour élastique doux du volant quand relâché
+      if (wheelPointerId === null) {
+        wheelAngle *= Math.pow(0.0015, dt);
+        if (Math.abs(wheelAngle) < 0.005) wheelAngle = 0;
+      }
+      wheelEl.style.transform = `rotate(${wheelAngle}rad)`;
+
+      // Normalisation [-1..1] : + = droite, - = gauche
+      const steerNorm = Math.max(-1, Math.min(1, wheelAngle / (MAX_WHEEL_RAD * 0.72)));
+
       const nitroOn = input.nitro && state.nitro > 2;
-      const maxSpd = nitroOn ? 60 : 42;
+      const maxSpd = nitroOn ? 62 : 44;
       if (nitroOn) state.nitro = Math.max(0, state.nitro - 25 * dt);
       else state.nitro = Math.min(100, state.nitro + 10 * dt);
 
-      if (input.gas || nitroOn) state.speed += (nitroOn ? 46 : 30) * dt;
-      if (input.brake) state.speed -= 38 * dt;
-      if (!input.gas && !nitroOn && !input.brake) state.speed *= Math.pow(0.35, dt);
-      state.speed = Math.max(-16, Math.min(maxSpd, state.speed));
+      if (input.gas || nitroOn) state.speed += (nitroOn ? 48 : 32) * dt;
+      if (input.brake) state.speed -= 40 * dt;
+      if (!input.gas && !nitroOn && !input.brake) state.speed *= Math.pow(0.32, dt);
+      state.speed = Math.max(-18, Math.min(maxSpd, state.speed));
 
-      if (Math.abs(state.speed) > 0.3) {
+      // Braquage lié à la vitesse (plus réactif à basse vitesse, plus stable à haute vitesse)
+      if (Math.abs(state.speed) > 0.25) {
+        const speedFactor = 1.0 - Math.min(0.45, Math.abs(state.speed) / 95);
         const dir = state.speed >= 0 ? 1 : -1;
-        state.yaw -= input.steer * 2.2 * dt * dir;
+        // Convention Three.js : rotation Y négative = droite, positive = gauche
+        state.yaw -= steerNorm * 2.45 * speedFactor * dt * dir;
       }
 
       const nx = state.x + Math.sin(state.yaw) * state.speed * dt;
@@ -573,24 +592,35 @@
 
       spdEl.textContent = String(Math.round(Math.abs(state.speed) * 3.3));
       nitroBar.style.width = state.nitro + '%';
-      audio.update(Math.min(1, Math.abs(state.speed) / 45), input.gas || nitroOn);
+      audio.update(Math.min(1, Math.abs(state.speed) / 48), input.gas || nitroOn);
 
+      const preset = CAM_PRESETS[camIdx];
       const sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
-      if (input.cam === 0) {
-        camTarget.set(state.x - sy * 11, 5.2, state.z - cy * 11);
+      const rx = cy, rz = -sy; // vecteur droite de la voiture
+
+      if (preset.label === 'Capot') {
+        camera.position.set(state.x + sy * 1.4, preset.height, state.z + cy * 1.4);
+        camLook.set(state.x + sy * preset.lookFwd, 1.35, state.z + cy * preset.lookFwd);
+      } else if (preset.label === 'Aérienne') {
+        camTarget.set(state.x, preset.height * zoomFactor, state.z + 0.01);
         camera.position.lerp(camTarget, 0.14);
-        camLook.set(state.x + sy * 8, 1.6, state.z + cy * 8);
-      } else if (input.cam === 1) {
-        camera.position.set(state.x + sy * 1.5, 1.9, state.z + cy * 1.5);
-        camLook.set(state.x + sy * 22, 1.4, state.z + cy * 22);
-      } else if (input.cam === 2) {
-        camTarget.set(state.x, 54, state.z + 0.01);
-        camera.position.lerp(camTarget, 0.12);
         camLook.set(state.x, 0, state.z);
-      } else {
-        camTarget.set(state.x - sy * 7 + cy * 9, 4.2, state.z - cy * 7 - sy * 9);
+      } else if (preset.label === 'Cinéma') {
+        camTarget.set(
+          state.x - sy * preset.dist * zoomFactor + rx * preset.side * zoomFactor,
+          preset.height * zoomFactor,
+          state.z - cy * preset.dist * zoomFactor + rz * preset.side * zoomFactor
+        );
         camera.position.lerp(camTarget, 0.1);
-        camLook.set(state.x + sy * 5, 1.3, state.z + cy * 5);
+        camLook.set(state.x + sy * preset.lookFwd, 1.3, state.z + cy * preset.lookFwd);
+      } else {
+        camTarget.set(
+          state.x - sy * preset.dist * zoomFactor,
+          preset.height * zoomFactor,
+          state.z - cy * preset.dist * zoomFactor
+        );
+        camera.position.lerp(camTarget, 0.16);
+        camLook.set(state.x + sy * preset.lookFwd, 1.45, state.z + cy * preset.lookFwd);
       }
       camera.lookAt(camLook);
       renderer.render(scene, camera);

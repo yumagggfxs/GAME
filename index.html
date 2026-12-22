@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Conduite Ville — car.glb, characters.js &amp; missions.js</title>
+  <title>Conduite Ville — Bornes Rouge/Blanc &amp; Clones car_a.glb</title>
   <style>
     :root {
       --bg: #070b14;
@@ -184,6 +184,9 @@
     const STEP = 76;
     const ROAD_W = 18;
     const HALF_R = ROAD_W / 2;
+    const DRIVE_LIMIT = HALF_R - 1.35; // Limite stricte des voitures sur la chaussée
+    const SIDEWALK_CENTER = HALF_R + 3.0;
+    const SIDEWALK_HALF_W = 2.1;
     const GRID_HALF = 3;
 
     const statusEl = document.getElementById('glb-status');
@@ -350,7 +353,8 @@
     const roadMat = new THREE.MeshStandardMaterial({ map: makeRoadTexture(), roughness: 0.78, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const interMat = new THREE.MeshStandardMaterial({ color: 0x182232, roughness: 0.8, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.38 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.35 });
+    const curbRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.85, metalness: 0.05 });
+    const curbWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, metalness: 0.05 });
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe8a3 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
     const leafDark = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
@@ -361,10 +365,11 @@
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
 
-    const roadSegGeoH = new THREE.PlaneGeometry(STEP - ROAD_W, ROAD_W);
-    const roadSegGeoV = new THREE.PlaneGeometry(ROAD_W, STEP - ROAD_W);
+    const segLen = STEP - ROAD_W;
+    const roadSegGeoH = new THREE.PlaneGeometry(segLen, ROAD_W);
+    const roadSegGeoV = new THREE.PlaneGeometry(ROAD_W, segLen);
     const interGeo = new THREE.PlaneGeometry(ROAD_W, ROAD_W);
-    const railGeoH = new THREE.BoxGeometry(STEP - ROAD_W - 8, 0.55, 0.25);
+    const bollardGeo = new THREE.BoxGeometry(1.4, 0.72, 1.35);
     const poleGeo = new THREE.CylinderGeometry(0.15, 0.22, 9.2, 6);
     const bulbGeo = new THREE.SphereGeometry(0.45, 8, 8);
     const treeTrunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 3.2, 6);
@@ -408,6 +413,21 @@
       return { g, hw: 8.6, hd: 8.6 };
     }
 
+    function addCurbBollards(parent, horizontal) {
+      const count = 9;
+      const span = segLen - 6;
+      for (let i = 0; i < count; i++) {
+        const t = -span * 0.5 + (i / (count - 1)) * span;
+        const mat = i % 2 === 0 ? curbRedMat : curbWhiteMat;
+        [-1, 1].forEach((side) => {
+          const b = new THREE.Mesh(bollardGeo, mat);
+          if (horizontal) b.position.set(t, side * (HALF_R + 0.55), 0.36);
+          else b.position.set(side * (HALF_R + 0.55), t, 0.36);
+          parent.add(b);
+        });
+      }
+    }
+
     for (let ix = -GRID_HALF; ix <= GRID_HALF; ix++) {
       for (let iz = -GRID_HALF; iz <= GRID_HALF; iz++) {
         const inter = new THREE.Mesh(interGeo, interMat); inter.rotation.x = -Math.PI / 2; inter.position.y = 0.01;
@@ -415,11 +435,12 @@
 
         if (ix < GRID_HALF) {
           const segH = new THREE.Mesh(roadSegGeoH, roadMat); segH.rotation.x = -Math.PI / 2; segH.position.y = 0.01;
+          addCurbBollards(segH, true);
           worldGroup.add(segH); roadSegments.push({ mesh: segH, ix, iz, kind: 'h' });
-          [-1, 1].forEach((side) => { const r = new THREE.Mesh(railGeoH, railMat); r.position.set(0, 0.45, side * (HALF_R + 1.8)); segH.add(r); });
         }
         if (iz < GRID_HALF) {
           const segV = new THREE.Mesh(roadSegGeoV, roadMat); segV.rotation.x = -Math.PI / 2; segV.position.y = 0.01;
+          addCurbBollards(segV, false);
           worldGroup.add(segV); roadSegments.push({ mesh: segV, ix, iz, kind: 'v' });
         }
         if (ix < GRID_HALF && iz < GRID_HALF) {
@@ -480,6 +501,56 @@
     }
     applyTheme();
     themeBtn.addEventListener('click', () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
+
+    // Garde-fou strict : maintient la voiture sur le réseau routier (bornes rouge/blanc)
+    function clampCarToRoadNetwork(pos) {
+      const nearX = Math.round(pos.x / STEP) * STEP;
+      const nearZ = Math.round(pos.z / STEP) * STEP;
+      const dx = Math.abs(pos.x - nearX);
+      const dz = Math.abs(pos.z - nearZ);
+
+      const onH = dz <= DRIVE_LIMIT;
+      const onV = dx <= DRIVE_LIMIT;
+
+      if (onH && onV) return false;
+      if (onH) {
+        pos.z = nearZ + Math.sign(pos.z - nearZ || 1) * DRIVE_LIMIT;
+        return true;
+      }
+      if (onV) {
+        pos.x = nearX + Math.sign(pos.x - nearX || 1) * DRIVE_LIMIT;
+        return true;
+      }
+      if (dx < dz) pos.x = nearX + Math.sign(pos.x - nearX || 1) * DRIVE_LIMIT;
+      else pos.z = nearZ + Math.sign(pos.z - nearZ || 1) * DRIVE_LIMIT;
+      return true;
+    }
+
+    // Garde-fou strict : maintient chaque piéton sur le trottoir
+    function clampPedestrianToSidewalk(actor) {
+      if (!actor || actor.missionLocked) return;
+      const nearX = Math.round(actor.x / STEP) * STEP;
+      const nearZ = Math.round(actor.z / STEP) * STEP;
+      const dx = Math.abs(actor.x - nearX);
+      const dz = Math.abs(actor.z - nearZ);
+
+      if (dx <= HALF_R + 0.3 && dz <= HALF_R + 0.3) {
+        if (dx < dz) actor.x = nearX + (actor.side || 1) * SIDEWALK_CENTER;
+        else actor.z = nearZ + (actor.side || 1) * SIDEWALK_CENTER;
+        return;
+      }
+      if (actor.horiz) {
+        const targetZ = actor.axis + actor.side * SIDEWALK_CENTER;
+        if (Math.abs(actor.z - targetZ) > SIDEWALK_HALF_W) {
+          actor.z = targetZ + Math.sign(actor.z - targetZ) * SIDEWALK_HALF_W;
+        }
+      } else {
+        const targetX = actor.axis + actor.side * SIDEWALK_CENTER;
+        if (Math.abs(actor.x - targetX) > SIDEWALK_HALF_W) {
+          actor.x = targetX + Math.sign(actor.x - targetX) * SIDEWALK_HALF_W;
+        }
+      }
+    }
 
     // Voiture joueur + trafic
     const carRoot = new THREE.Group();
@@ -579,9 +650,10 @@
       return clone;
     }
 
-    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.4 };
+    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.2 };
     let penaltyScore = 0;
     let missionScore = 0;
+    let curbCooldown = 0;
 
     function syncScoreHud() {
       scoreEl.textContent = String(Math.max(0, missionScore - penaltyScore));
@@ -629,7 +701,6 @@
     recycleWorldAround(0, 0);
     initTrafficSpawns(null);
 
-    // Module characters.js (clones de car_a.glb + collisions)
     const charactersManager = createCharactersManager({
       scene,
       step: STEP,
@@ -646,7 +717,6 @@
     charactersManager.loadAll(0, 0);
     pedsEl.textContent = String(PEDESTRIAN_COUNT);
 
-    // Module missions.js (relié directement à charactersManager & trafficCars)
     const missionsSystem = createMissionsSystem({
       scene,
       step: STEP,
@@ -666,7 +736,6 @@
       }
     });
 
-    // Chargement car.glb
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
       CAR_URL,
@@ -680,7 +749,7 @@
         chassisGroup.add(model);
         initTrafficSpawns(model);
         if (!ok) { wheelsAnimEnabled = false; wheelsBtn.textContent = 'Roues: Off'; wheelsBtn.classList.add('active'); }
-        setStatus(`car.glb OK • ${PEDESTRIAN_COUNT} clones car_a.glb actifs`);
+        setStatus(`car.glb OK • Bornes rouge/blanc • ${PEDESTRIAN_COUNT} clones car_a.glb`);
       },
       undefined,
       () => {
@@ -690,7 +759,6 @@
       }
     );
 
-    // Caméras & Zoom
     const CAM_PRESETS = [
       { label: 'Moyen', dist: 8.5, height: 3.6, lookFwd: 7.5 },
       { label: 'Près', dist: 5.2, height: 2.3, lookFwd: 8.0 },
@@ -727,11 +795,8 @@
 
     resetBtn.addEventListener('click', () => {
       state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; state.nitro = 100;
-      wheelAngle = 0; state.steerVisual = 0;
-      penaltyScore = 0;
-      recycleWorldAround(0, 0);
-      missionsSystem.reset(0, 0);
-      syncScoreHud();
+      wheelAngle = 0; state.steerVisual = 0; penaltyScore = 0;
+      recycleWorldAround(0, 0); missionsSystem.reset(0, 0); syncScoreHud();
     });
 
     function updateTraffic(dt) {
@@ -740,7 +805,6 @@
         const a = trafficCars[i];
         a.turnCooldown = Math.max(0, a.turnCooldown - dt);
         a.spawnScale += (1 - a.spawnScale) * Math.min(1, dt * 6);
-
         if (Math.hypot(a.x - state.x, a.z - state.z) > despawnDist) placeTrafficSmoothly(a, i, false);
 
         const fwdX = a.horiz ? a.dir : 0, fwdZ = a.horiz ? 0 : a.dir;
@@ -786,6 +850,7 @@
 
       for (let i = 0; i < trafficCars.length; i++) {
         const a = trafficCars[i];
+        clampCarToRoadNetwork(a);
         a.yaw = a.horiz ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (a.dir > 0 ? 0 : Math.PI);
         a.mesh.position.set(a.x, 0, a.z); a.mesh.rotation.y = a.yaw; a.mesh.scale.setScalar(a.spawnScale);
       }
@@ -800,6 +865,8 @@
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       if (input.paused) { renderer.render(scene, camera); return; }
+
+      curbCooldown = Math.max(0, curbCooldown - dt);
 
       if (wheelPointerId === null) { wheelAngle *= Math.pow(0.0015, dt); if (Math.abs(wheelAngle) < 0.005) wheelAngle = 0; }
       wheelEl.style.transform = `rotate(${wheelAngle}rad)`;
@@ -828,20 +895,24 @@
       const nz = state.z + Math.cos(state.yaw) * state.speed * dt;
       if (!Number.isFinite(nx) || !Number.isFinite(nz)) return;
 
-      // Collisions fixes contre les bâtiments (jamais de déplacement des immeubles)
-      let hit = false;
-      for (let i = 0; i < blockCells.length; i++) {
-        const b = blockCells[i];
-        if (Math.abs(nx - b.x) > 36 || Math.abs(nz - b.z) > 36) continue;
-        if (Math.abs(nx - b.x) < b.hw + state.radius && Math.abs(nz - b.z) < b.hd + state.radius) { hit = true; break; }
+      const candidate = { x: nx, z: nz };
+      const hitCurb = clampCarToRoadNetwork(candidate);
+      state.x = candidate.x;
+      state.z = candidate.z;
+      if (hitCurb) {
+        state.speed *= -0.28;
+        if (curbCooldown <= 0) { curbCooldown = 1.2; showToast('Borne rouge/blanc — reste sur la route'); }
       }
-      if (hit) state.speed *= -0.35;
-      else { state.x = nx; state.z = nz; }
 
       recycleWorldAround(state.x, state.z);
       updateTraffic(dt);
       charactersManager.update(dt, now, state);
-      pedsEl.textContent = String(charactersManager.getActors().length);
+      const actors = charactersManager.getActors();
+      for (let i = 0; i < actors.length; i++) {
+        clampPedestrianToSidewalk(actors[i]);
+        actors[i].wrapper.position.set(actors[i].x, actors[i].groundY || 0, actors[i].z);
+      }
+      pedsEl.textContent = String(actors.length);
       missionsSystem.update(dt, now, state);
 
       for (let i = 0; i < trafficCars.length; i++) {
@@ -850,6 +921,8 @@
           const d = Math.sqrt(d2), overlap = minD - d, nxCol = dx / d, nzCol = dz / d;
           state.x += nxCol * overlap * 0.75; state.z += nzCol * overlap * 0.75;
           tc.x -= nxCol * overlap * 0.25; tc.z -= nzCol * overlap * 0.25;
+          clampCarToRoadNetwork(state);
+          clampCarToRoadNetwork(tc);
           state.speed *= 0.45; tc.speed *= 0.45;
         }
       }

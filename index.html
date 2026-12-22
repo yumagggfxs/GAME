@@ -19,15 +19,16 @@
 
     #hud {
       position: fixed; top: 10px; left: 12px; right: 12px;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
       z-index: 20; pointer-events: none;
     }
+    .hud-col { display: flex; flex-direction: column; gap: 6px; }
     .hud-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; pointer-events: auto; }
     .card {
       background: var(--panel); border: 1px solid var(--border);
       border-radius: 10px; padding: 6px 10px; font-size: 11px; font-weight: 700;
     }
-    .card strong { color: var(--blue); font-size: 14px; }
+    .card strong { color: var(--blue); font-size: 13px; }
     #nitro-wrap { width: 74px; height: 6px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 3px; }
     #nitro-bar { width: 100%; height: 100%; background: linear-gradient(90deg, var(--blue), var(--purple)); }
 
@@ -38,7 +39,7 @@
     .btn.active { border-color: var(--purple); background: rgba(168, 85, 247, 0.25); }
 
     #zoom-box {
-      position: fixed; top: 52px; right: 12px; z-index: 21;
+      position: fixed; top: 94px; right: 12px; z-index: 21;
       display: flex; align-items: center; gap: 5px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
       padding: 4px 8px; font-size: 10.5px; font-weight: 800; pointer-events: auto;
@@ -49,7 +50,7 @@
     }
 
     #glb-status {
-      position: fixed; top: 52px; left: 12px; z-index: 21;
+      position: fixed; top: 94px; left: 12px; z-index: 21;
       background: rgba(11, 18, 32, 0.92); border: 1px solid var(--border);
       color: #bae6fd; border-radius: 999px; padding: 4px 10px; font-size: 10.5px; font-weight: 700;
       pointer-events: none; max-width: 65vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -107,10 +108,16 @@
   <div id="rotate-hint">Tourne ton smartphone en mode horizontal (paysage) pour jouer.</div>
 
   <div id="hud">
-    <div class="hud-row">
-      <div class="card">VIT : <strong id="hud-spd">0</strong> km/h</div>
-      <div class="card">TRAFIC : <strong id="hud-traffic">0</strong></div>
-      <div class="card">NITRO<div id="nitro-wrap"><div id="nitro-bar"></div></div></div>
+    <div class="hud-col">
+      <div class="hud-row">
+        <div class="card">VIT : <strong id="hud-spd">0</strong> km/h</div>
+        <div class="card">TRAFIC : <strong id="hud-traffic">0</strong></div>
+        <div class="card">PTS : <strong id="hud-score">0</strong></div>
+        <div class="card">NITRO<div id="nitro-wrap"><div id="nitro-bar"></div></div></div>
+      </div>
+      <div class="hud-row">
+        <div class="card">MISSION : <strong id="hud-mission">Chargement...</strong> (<span id="hud-timer">--</span>s)</div>
+      </div>
     </div>
     <div class="hud-row">
       <button class="btn" id="btn-cam">Cam: Moyen</button>
@@ -154,6 +161,8 @@
   <script type="module">
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { createCharactersManager } from './characters.js';
+    import { createMissionsSystem } from './missions.js';
 
     try { screen.orientation?.lock?.('landscape')?.catch(() => {}); } catch (_) {}
 
@@ -163,11 +172,14 @@
     const STEP = 76;
     const ROAD_W = 18;
     const HALF_R = ROAD_W / 2;
-    const GRID_HALF = 3; // -3..+3 autour du bloc courant => 7 axes actifs
+    const GRID_HALF = 3;
 
     const statusEl = document.getElementById('glb-status');
     const spdEl = document.getElementById('hud-spd');
     const trafficEl = document.getElementById('hud-traffic');
+    const scoreEl = document.getElementById('hud-score');
+    const missionEl = document.getElementById('hud-mission');
+    const timerEl = document.getElementById('hud-timer');
     const nitroBar = document.getElementById('nitro-bar');
     const camBtn = document.getElementById('btn-cam');
     const wheelsBtn = document.getElementById('btn-wheels');
@@ -278,7 +290,6 @@
     const starsObj = new THREE.Points(starGeo, starMat);
     scene.add(starsObj);
 
-    // Texture de route sans chevauchement (anti Z-fighting)
     function makeRoadTexture() {
       const c = document.createElement('canvas'); c.width = 256; c.height = 256;
       const ctx = c.getContext('2d');
@@ -339,7 +350,6 @@
     const houseWalls = [0xe2e8f0, 0xfef3c7, 0xdbeafe, 0xd1fae5];
     const houseRoofs = [0x991b1b, 0x7c2d12, 0x1e3a8a, 0x374151];
 
-    // Groupe monde recyclé autour de la voiture joueur (routes infinies)
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
 
@@ -347,7 +357,6 @@
     const roadSegGeoV = new THREE.PlaneGeometry(ROAD_W, STEP - ROAD_W);
     const interGeo = new THREE.PlaneGeometry(ROAD_W, ROAD_W);
     const railGeoH = new THREE.BoxGeometry(STEP - ROAD_W - 8, 0.55, 0.25);
-    const railGeoV = new THREE.BoxGeometry(0.25, 0.55, STEP - ROAD_W - 8);
     const poleGeo = new THREE.CylinderGeometry(0.15, 0.22, 9.2, 6);
     const bulbGeo = new THREE.SphereGeometry(0.45, 8, 8);
     const treeTrunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 3.2, 6);
@@ -357,8 +366,8 @@
     const podGeo = new THREE.BoxGeometry(16, 5.5, 16);
 
     const towerRecords = [];
-    const blockCells = []; // { cell, group, collider: { x, z, hw, hd } }
-    const roadTiles = [];  // { mesh, type, ix, iz }
+    const blockCells = [];
+    const roadSegments = [];
 
     function hashCell(ix, iz) {
       let h = (ix * 374761393 + iz * 668265263) | 0;
@@ -391,8 +400,6 @@
       return { g, hw: 8.6, hd: 8.6 };
     }
 
-    // Construire la grille recyclée (routes, intersections, glissières, lampadaires, bâtiments)
-    const roadSegments = [];
     for (let ix = -GRID_HALF; ix <= GRID_HALF; ix++) {
       for (let iz = -GRID_HALF; iz <= GRID_HALF; iz++) {
         const inter = new THREE.Mesh(interGeo, interMat);
@@ -406,7 +413,6 @@
           segH.rotation.x = -Math.PI / 2; segH.position.y = 0.01;
           worldGroup.add(segH);
           roadSegments.push({ mesh: segH, ix, iz, kind: 'h' });
-
           [-1, 1].forEach((side) => {
             const r = new THREE.Mesh(railGeoH, railMat);
             r.position.set(0, 0.45, side * (HALF_R + 1.8));
@@ -488,7 +494,7 @@
     applyTheme();
     themeBtn.addEventListener('click', () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
 
-    // Voiture principale + clones colorés partagés de ./assets/car.glb
+    // Voiture principale + clones colorés de ./assets/car.glb
     const carRoot = new THREE.Group();
     const chassisGroup = new THREE.Group();
     carRoot.add(chassisGroup);
@@ -600,6 +606,8 @@
       return clone;
     }
 
+    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.4 };
+
     function placeTrafficOnActiveRoad(tc, index, forceNearPlayer = false) {
       const horiz = (index + Math.floor(Math.random() * 2)) % 2 === 0;
       const dir = Math.random() < 0.5 ? 1 : -1;
@@ -609,16 +617,9 @@
       const span = forceNearPlayer ? STEP * 2.2 : STEP * 3.1;
       const offset = (Math.random() * 2 - 1) * span;
 
-      tc.horiz = horiz;
-      tc.dir = dir;
-      tc.axis = axis;
-      if (horiz) {
-        tc.x = state.x + offset;
-        tc.z = axis + laneOffset;
-      } else {
-        tc.x = axis + laneOffset;
-        tc.z = state.z + offset;
-      }
+      tc.horiz = horiz; tc.dir = dir; tc.axis = axis;
+      if (horiz) { tc.x = state.x + offset; tc.z = axis + laneOffset; }
+      else { tc.x = axis + laneOffset; tc.z = state.z + offset; }
       tc.speed = tc.targetSpeed * 0.65;
       tc.turnCooldown = 2.0;
     }
@@ -640,6 +641,21 @@
       }
       trafficEl.textContent = String(trafficCars.length);
     }
+
+    // Personnages & Missions (fichiers séparés)
+    const charactersManager = createCharactersManager({
+      scene, step: STEP, halfRoad: HALF_R, count: 18
+    });
+    charactersManager.loadAll(0, 0);
+
+    const missionsSystem = createMissionsSystem({
+      scene, step: STEP, halfRoad: HALF_R, trafficCars, charactersManager,
+      onHudUpdate: ({ mission, timer, score }) => {
+        missionEl.textContent = mission;
+        timerEl.textContent = String(timer);
+        scoreEl.textContent = String(score);
+      }
+    });
 
     const loader = new GLTFLoader();
     loader.load(
@@ -665,7 +681,7 @@
           wheelsAnimEnabled = false;
           wheelsBtn.textContent = 'Roues: Off';
           wheelsBtn.classList.add('active');
-          setStatus(`GLB: car.glb • Monde infini (roues figées)`);
+          setStatus('GLB: car.glb • Monde infini (roues figées)');
         }
       },
       undefined,
@@ -731,23 +747,20 @@
     const releaseWheel = (e) => { if (e.pointerId === wheelPointerId) wheelPointerId = null; };
     wheelEl.addEventListener('pointerup', releaseWheel); wheelEl.addEventListener('pointercancel', releaseWheel);
 
-    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.4 };
-    resetBtn.addEventListener('click', () => { state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; wheelAngle = 0; state.steerVisual = 0; recycleWorldAround(0, 0); });
+    resetBtn.addEventListener('click', () => {
+      state.x = 0; state.z = 0; state.yaw = 0; state.speed = 0; wheelAngle = 0; state.steerVisual = 0;
+      recycleWorldAround(0, 0);
+      missionsSystem.reset(0, 0);
+    });
 
     function updateTraffic(dt) {
       const maxRange = STEP * 3.45;
       for (let i = 0; i < trafficCars.length; i++) {
         const a = trafficCars[i];
         a.turnCooldown = Math.max(0, a.turnCooldown - dt);
+        if (Math.abs(a.x - state.x) > maxRange || Math.abs(a.z - state.z) > maxRange) placeTrafficOnActiveRoad(a, i, false);
 
-        // Réinsertion douce si trop loin du joueur (aucune fin de route)
-        if (Math.abs(a.x - state.x) > maxRange || Math.abs(a.z - state.z) > maxRange) {
-          placeTrafficOnActiveRoad(a, i, false);
-        }
-
-        const fwdX = a.horiz ? a.dir : 0;
-        const fwdZ = a.horiz ? 0 : a.dir;
-
+        const fwdX = a.horiz ? a.dir : 0, fwdZ = a.horiz ? 0 : a.dir;
         let desired = a.targetSpeed;
         const toPlayerX = state.x - a.x, toPlayerZ = state.z - a.z;
         const projPlayer = toPlayerX * fwdX + toPlayerZ * fwdZ;
@@ -758,36 +771,25 @@
           if (i === j) continue;
           const b = trafficCars[j];
           const dx = b.x - a.x, dz = b.z - a.z;
-          const proj = dx * fwdX + dz * fwdZ;
-          const lat = Math.abs(dx * (-fwdZ) + dz * fwdX);
+          const proj = dx * fwdX + dz * fwdZ, lat = Math.abs(dx * (-fwdZ) + dz * fwdX);
           if (proj > 0 && proj < 13 && lat < 4.2) desired = Math.min(desired, proj < 7.5 ? 0 : b.speed * 0.65);
         }
 
         a.speed += (desired - a.speed) * Math.min(1, dt * 5.5);
-
         if (a.turnCooldown <= 0) {
           const axes = a.horiz ? activeRoadAxesX : activeRoadAxesZ;
           for (let k = 0; k < axes.length; k++) {
             const axis = axes[k];
             const dAxis = a.horiz ? Math.abs(a.x - axis) : Math.abs(a.z - axis);
             if (dAxis < 2.2 && Math.random() < 0.045) {
-              a.horiz = !a.horiz;
-              a.dir = Math.random() < 0.5 ? 1 : -1;
-              a.axis = axis;
-              a.turnCooldown = 4.2;
-              break;
+              a.horiz = !a.horiz; a.dir = Math.random() < 0.5 ? 1 : -1; a.axis = axis; a.turnCooldown = 4.2; break;
             }
           }
         }
 
         const laneOffset = a.dir * 4.2;
-        if (a.horiz) {
-          a.z += (a.axis + laneOffset - a.z) * Math.min(1, dt * 4);
-          a.x += a.dir * a.speed * dt;
-        } else {
-          a.x += (a.axis + laneOffset - a.x) * Math.min(1, dt * 4);
-          a.z += a.dir * a.speed * dt;
-        }
+        if (a.horiz) { a.z += (a.axis + laneOffset - a.z) * Math.min(1, dt * 4); a.x += a.dir * a.speed * dt; }
+        else { a.x += (a.axis + laneOffset - a.x) * Math.min(1, dt * 4); a.z += a.dir * a.speed * dt; }
       }
 
       for (let i = 0; i < trafficCars.length; i++) {
@@ -861,6 +863,8 @@
 
       recycleWorldAround(state.x, state.z);
       updateTraffic(dt);
+      charactersManager.update(dt, now, state);
+      missionsSystem.update(dt, now, state);
 
       for (let i = 0; i < trafficCars.length; i++) {
         const tc = trafficCars[i];

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Conduite Ville — Bornes Rouge/Blanc &amp; Clones car_a.glb</title>
+  <title>Conduite Ville — Bornes attachées, Trafic fluide &amp; Bâtiments stables</title>
   <style>
     :root {
       --bg: #070b14;
@@ -184,10 +184,9 @@
     const STEP = 76;
     const ROAD_W = 18;
     const HALF_R = ROAD_W / 2;
-    const DRIVE_LIMIT = HALF_R - 1.35; // Limite stricte des voitures sur la chaussée
-    const SIDEWALK_CENTER = HALF_R + 3.0;
-    const SIDEWALK_HALF_W = 2.1;
-    const GRID_HALF = 3;
+    const LANE_CORRIDOR = HALF_R + 1.2; // Couloir tolérant pour éviter tout blocage en virage
+    const SIDEWALK_CENTER = HALF_R + 2.8;
+    const GRID_HALF = 4; // Grille élargie pour que les bâtiments lointains restent visibles
 
     const statusEl = document.getElementById('glb-status');
     const toastEl = document.getElementById('toast');
@@ -215,7 +214,7 @@
       toastEl.textContent = msg;
       toastEl.classList.add('show');
       clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2200);
+      toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2000);
     }
 
     function setStatus(msg, isErr = false) {
@@ -273,7 +272,7 @@
 
     // Scène & Rendu
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(60, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.2, 680);
+    const camera = new THREE.PerspectiveCamera(60, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.2, 820);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
@@ -346,7 +345,7 @@
     }
 
     const groundMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
-    const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), groundMat);
+    const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), groundMat);
     groundPlane.rotation.x = -Math.PI / 2; groundPlane.position.y = -0.05;
     scene.add(groundPlane);
 
@@ -369,7 +368,9 @@
     const roadSegGeoH = new THREE.PlaneGeometry(segLen, ROAD_W);
     const roadSegGeoV = new THREE.PlaneGeometry(ROAD_W, segLen);
     const interGeo = new THREE.PlaneGeometry(ROAD_W, ROAD_W);
-    const bollardGeo = new THREE.BoxGeometry(1.4, 0.72, 1.35);
+    // Bornes compactes et attachées directement à la bordure du segment
+    const bollardGeoH = new THREE.BoxGeometry(1.1, 0.36, 0.42);
+    const bollardGeoV = new THREE.BoxGeometry(0.42, 1.1, 0.36);
     const poleGeo = new THREE.CylinderGeometry(0.15, 0.22, 9.2, 6);
     const bulbGeo = new THREE.SphereGeometry(0.45, 8, 8);
     const treeTrunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 3.2, 6);
@@ -414,15 +415,16 @@
     }
 
     function addCurbBollards(parent, horizontal) {
-      const count = 9;
-      const span = segLen - 6;
+      const count = 12;
+      const span = segLen - 3.5;
+      const geo = horizontal ? bollardGeoH : bollardGeoV;
       for (let i = 0; i < count; i++) {
         const t = -span * 0.5 + (i / (count - 1)) * span;
         const mat = i % 2 === 0 ? curbRedMat : curbWhiteMat;
         [-1, 1].forEach((side) => {
-          const b = new THREE.Mesh(bollardGeo, mat);
-          if (horizontal) b.position.set(t, side * (HALF_R + 0.55), 0.36);
-          else b.position.set(side * (HALF_R + 0.55), t, 0.36);
+          const b = new THREE.Mesh(geo, mat);
+          if (horizontal) b.position.set(t, side * (HALF_R + 0.16), 0.18);
+          else b.position.set(side * (HALF_R + 0.16), t, 0.18);
           parent.add(b);
         });
       }
@@ -444,13 +446,29 @@
           worldGroup.add(segV); roadSegments.push({ mesh: segV, ix, iz, kind: 'v' });
         }
         if (ix < GRID_HALF && iz < GRID_HALF) {
-          const built = createBlockGroup(hashCell(ix + 100, iz + 100)); worldGroup.add(built.g);
+          const built = createBlockGroup(hashCell(ix + 500, iz + 500));
+          worldGroup.add(built.g);
           const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(HALF_R + 2.0, 4.6, HALF_R + 2.0);
           const bulb = new THREE.Mesh(bulbGeo, bulbMat); bulb.position.set(0, 4.6, 0); pole.add(bulb);
           worldGroup.add(pole);
           blockCells.push({ ix, iz, group: built.g, pole, hw: built.hw, hd: built.hd, x: 0, z: 0 });
         }
       }
+    }
+
+    // Cache persistant des immeubles par coordonnée mondiale (ix, iz) pour éviter téléportation/clignotement
+    const persistentBlocks = new Map();
+    function getPersistentBlock(cellIx, cellIz) {
+      const key = `${cellIx}_${cellIz}`;
+      let entry = persistentBlocks.get(key);
+      if (!entry) {
+        const built = createBlockGroup(hashCell(cellIx + 500, cellIz + 500));
+        built.g.position.set(cellIx * STEP + STEP * 0.5, 0, cellIz * STEP + STEP * 0.5);
+        scene.add(built.g);
+        entry = { group: built.g, hw: built.hw, hd: built.hd, x: cellIx * STEP + STEP * 0.5, z: cellIz * STEP + STEP * 0.5 };
+        persistentBlocks.set(key, entry);
+      }
+      return entry;
     }
 
     let lastCenterIx = 999999, lastCenterIz = 999999;
@@ -479,18 +497,31 @@
         else if (s.kind === 'v') s.mesh.position.set(wx, 0.01, wz + STEP * 0.5);
         else s.mesh.position.set(wx, 0.01, wz);
       }
+
+      const visibleKeys = new Set();
       for (let i = 0; i < blockCells.length; i++) {
         const b = blockCells[i];
-        const bx = (cIx + b.ix) * STEP + STEP * 0.5, bz = (cIz + b.iz) * STEP + STEP * 0.5;
+        const cellIx = cIx + b.ix;
+        const cellIz = cIz + b.iz;
+        const bx = cellIx * STEP + STEP * 0.5;
+        const bz = cellIz * STEP + STEP * 0.5;
         b.x = bx; b.z = bz;
-        b.group.position.set(bx, 0, bz);
-        b.pole.position.set((cIx + b.ix) * STEP + HALF_R + 2.0, 4.6, (cIz + b.iz) * STEP + HALF_R + 2.0);
+        b.group.visible = false;
+        b.pole.position.set(cellIx * STEP + HALF_R + 2.0, 4.6, cellIz * STEP + HALF_R + 2.0);
+        const pb = getPersistentBlock(cellIx, cellIz);
+        pb.group.visible = true;
+        visibleKeys.add(`${cellIx}_${cellIz}`);
       }
+
+      // Masque les immeubles hors zone proche sans les détruire
+      persistentBlocks.forEach((pb, key) => {
+        if (!visibleKeys.has(key)) pb.group.visible = false;
+      });
     }
 
     function applyTheme() {
       const t = THEMES[themeIdx];
-      scene.background = new THREE.Color(t.sky); scene.fog = new THREE.FogExp2(t.fog, 0.0036);
+      scene.background = new THREE.Color(t.sky); scene.fog = new THREE.FogExp2(t.fog, 0.0032);
       groundMat.color.setHex(t.ground);
       hemi.color.setHex(t.hemiTop); hemi.groundColor.setHex(t.hemiBot); hemi.intensity = t.hemiI;
       sun.color.setHex(t.sun); sun.intensity = t.sunI; starMat.opacity = t.stars;
@@ -502,53 +533,30 @@
     applyTheme();
     themeBtn.addEventListener('click', () => { themeIdx = (themeIdx + 1) % THEMES.length; applyTheme(); });
 
-    // Garde-fou strict : maintient la voiture sur le réseau routier (bornes rouge/blanc)
-    function clampCarToRoadNetwork(pos) {
+    // Contrainte douce : garde la voiture sur le réseau routier sans la coller
+    function constrainToRoadSoft(pos) {
       const nearX = Math.round(pos.x / STEP) * STEP;
       const nearZ = Math.round(pos.z / STEP) * STEP;
       const dx = Math.abs(pos.x - nearX);
       const dz = Math.abs(pos.z - nearZ);
+      const onH = dz <= LANE_CORRIDOR;
+      const onV = dx <= LANE_CORRIDOR;
 
-      const onH = dz <= DRIVE_LIMIT;
-      const onV = dx <= DRIVE_LIMIT;
-
-      if (onH && onV) return false;
-      if (onH) {
-        pos.z = nearZ + Math.sign(pos.z - nearZ || 1) * DRIVE_LIMIT;
-        return true;
-      }
-      if (onV) {
-        pos.x = nearX + Math.sign(pos.x - nearX || 1) * DRIVE_LIMIT;
-        return true;
-      }
-      if (dx < dz) pos.x = nearX + Math.sign(pos.x - nearX || 1) * DRIVE_LIMIT;
-      else pos.z = nearZ + Math.sign(pos.z - nearZ || 1) * DRIVE_LIMIT;
+      if (onH || onV) return false;
+      if (dx < dz) pos.x = nearX + Math.sign(pos.x - nearX || 1) * LANE_CORRIDOR;
+      else pos.z = nearZ + Math.sign(pos.z - nearZ || 1) * LANE_CORRIDOR;
       return true;
     }
 
-    // Garde-fou strict : maintient chaque piéton sur le trottoir
     function clampPedestrianToSidewalk(actor) {
       if (!actor || actor.missionLocked) return;
       const nearX = Math.round(actor.x / STEP) * STEP;
       const nearZ = Math.round(actor.z / STEP) * STEP;
       const dx = Math.abs(actor.x - nearX);
       const dz = Math.abs(actor.z - nearZ);
-
-      if (dx <= HALF_R + 0.3 && dz <= HALF_R + 0.3) {
+      if (dx <= HALF_R + 0.15 && dz <= HALF_R + 0.15) {
         if (dx < dz) actor.x = nearX + (actor.side || 1) * SIDEWALK_CENTER;
         else actor.z = nearZ + (actor.side || 1) * SIDEWALK_CENTER;
-        return;
-      }
-      if (actor.horiz) {
-        const targetZ = actor.axis + actor.side * SIDEWALK_CENTER;
-        if (Math.abs(actor.z - targetZ) > SIDEWALK_HALF_W) {
-          actor.z = targetZ + Math.sign(actor.z - targetZ) * SIDEWALK_HALF_W;
-        }
-      } else {
-        const targetX = actor.axis + actor.side * SIDEWALK_CENTER;
-        if (Math.abs(actor.x - targetX) > SIDEWALK_HALF_W) {
-          actor.x = targetX + Math.sign(actor.x - targetX) * SIDEWALK_HALF_W;
-        }
       }
     }
 
@@ -650,7 +658,7 @@
       return clone;
     }
 
-    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.2 };
+    const state = { x: 0, z: 0, yaw: 0, speed: 0, nitro: 100, steerVisual: 0, radius: 2.1 };
     let penaltyScore = 0;
     let missionScore = 0;
     let curbCooldown = 0;
@@ -669,7 +677,7 @@
       const fwdX = Math.sin(state.yaw), fwdZ = Math.cos(state.yaw);
       let x = 0, z = 0;
       for (let attempt = 0; attempt < 8; attempt++) {
-        const dist = initial ? (45 + Math.random() * 140) : (135 + Math.random() * 90);
+        const dist = initial ? (45 + Math.random() * 140) : (145 + Math.random() * 95);
         const angle = initial ? Math.random() * Math.PI * 2 : (Math.atan2(-fwdX, -fwdZ) + (Math.random() - 0.5) * 1.6);
         const rawX = state.x + Math.cos(angle) * dist;
         const rawZ = state.z + Math.sin(angle) * dist;
@@ -679,7 +687,7 @@
       }
 
       tc.horiz = horiz; tc.dir = dir; tc.axis = axis; tc.x = x; tc.z = z;
-      tc.speed = tc.targetSpeed * 0.7;
+      tc.speed = tc.targetSpeed * 0.85;
       tc.turnCooldown = 2.5;
       tc.spawnScale = initial ? 1 : 0.05;
     }
@@ -691,7 +699,7 @@
         const col = TRAFFIC_COLORS[i % TRAFFIC_COLORS.length];
         const mesh = templateModel ? tintCarClone(templateModel, col) : createFallbackCar(col, false);
         scene.add(mesh);
-        const tc = { mesh, x: 0, z: 0, yaw: 0, horiz: true, dir: 1, axis: 0, speed: 0, targetSpeed: 13 + (i % 4) * 2.8, radius: 2.35, turnCooldown: 0, spawnScale: 1 };
+        const tc = { mesh, x: 0, z: 0, yaw: 0, horiz: true, dir: 1, axis: 0, speed: 0, targetSpeed: 14 + (i % 4) * 3, radius: 2.2, turnCooldown: 0, spawnScale: 1 };
         placeTrafficSmoothly(tc, i, true);
         trafficCars.push(tc);
       }
@@ -749,7 +757,7 @@
         chassisGroup.add(model);
         initTrafficSpawns(model);
         if (!ok) { wheelsAnimEnabled = false; wheelsBtn.textContent = 'Roues: Off'; wheelsBtn.classList.add('active'); }
-        setStatus(`car.glb OK • Bornes rouge/blanc • ${PEDESTRIAN_COUNT} clones car_a.glb`);
+        setStatus(`car.glb OK • Bornes attachées • ${PEDESTRIAN_COUNT} clones car_a.glb`);
       },
       undefined,
       () => {
@@ -800,7 +808,7 @@
     });
 
     function updateTraffic(dt) {
-      const despawnDist = STEP * 3.8;
+      const despawnDist = STEP * 4.2;
       for (let i = 0; i < trafficCars.length; i++) {
         const a = trafficCars[i];
         a.turnCooldown = Math.max(0, a.turnCooldown - dt);
@@ -809,31 +817,28 @@
 
         const fwdX = a.horiz ? a.dir : 0, fwdZ = a.horiz ? 0 : a.dir;
         let desired = a.targetSpeed;
-        const toPlayerX = state.x - a.x, toPlayerZ = state.z - a.z;
-        const projPlayer = toPlayerX * fwdX + toPlayerZ * fwdZ, latPlayer = Math.abs(toPlayerX * (-fwdZ) + toPlayerZ * fwdX);
-        if (projPlayer > 0 && projPlayer < 14 && latPlayer < 4.4) desired = Math.min(desired, projPlayer < 8 ? 0 : 4);
 
         for (let j = 0; j < trafficCars.length; j++) {
           if (i === j) continue;
           const b = trafficCars[j], dx = b.x - a.x, dz = b.z - a.z;
           const proj = dx * fwdX + dz * fwdZ, lat = Math.abs(dx * (-fwdZ) + dz * fwdX);
-          if (proj > 0 && proj < 13 && lat < 4.2) desired = Math.min(desired, proj < 7.5 ? 0 : b.speed * 0.65);
+          if (proj > 0 && proj < 12 && lat < 3.8) desired = Math.min(desired, proj < 6.5 ? 2 : b.speed * 0.75);
         }
 
-        a.speed += (desired - a.speed) * Math.min(1, dt * 5.5);
+        a.speed += (desired - a.speed) * Math.min(1, dt * 6);
         if (a.turnCooldown <= 0) {
           const axes = a.horiz ? activeRoadAxesX : activeRoadAxesZ;
           for (let k = 0; k < axes.length; k++) {
             const axis = axes[k];
-            if ((a.horiz ? Math.abs(a.x - axis) : Math.abs(a.z - axis)) < 2.2 && Math.random() < 0.045) {
-              a.horiz = !a.horiz; a.dir = Math.random() < 0.5 ? 1 : -1; a.axis = axis; a.turnCooldown = 4.2; break;
+            if ((a.horiz ? Math.abs(a.x - axis) : Math.abs(a.z - axis)) < 2.5 && Math.random() < 0.04) {
+              a.horiz = !a.horiz; a.dir = Math.random() < 0.5 ? 1 : -1; a.axis = axis; a.turnCooldown = 4.5; break;
             }
           }
         }
 
         const laneOffset = a.dir * 4.2;
-        if (a.horiz) { a.z += (a.axis + laneOffset - a.z) * Math.min(1, dt * 4); a.x += a.dir * a.speed * dt; }
-        else { a.x += (a.axis + laneOffset - a.x) * Math.min(1, dt * 4); a.z += a.dir * a.speed * dt; }
+        if (a.horiz) { a.z += (a.axis + laneOffset - a.z) * Math.min(1, dt * 4.5); a.x += a.dir * a.speed * dt; }
+        else { a.x += (a.axis + laneOffset - a.x) * Math.min(1, dt * 4.5); a.z += a.dir * a.speed * dt; }
       }
 
       for (let i = 0; i < trafficCars.length; i++) {
@@ -843,14 +848,12 @@
           if (d2 < minD * minD && d2 > 0.0001) {
             const d = Math.sqrt(d2), overlap = (minD - d) * 0.5, nx = dx / d, nz = dz / d;
             a.x -= nx * overlap; a.z -= nz * overlap; b.x += nx * overlap; b.z += nz * overlap;
-            a.speed *= 0.4; b.speed *= 0.4;
           }
         }
       }
 
       for (let i = 0; i < trafficCars.length; i++) {
         const a = trafficCars[i];
-        clampCarToRoadNetwork(a);
         a.yaw = a.horiz ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (a.dir > 0 ? 0 : Math.PI);
         a.mesh.position.set(a.x, 0, a.z); a.mesh.rotation.y = a.yaw; a.mesh.scale.setScalar(a.spawnScale);
       }
@@ -896,12 +899,12 @@
       if (!Number.isFinite(nx) || !Number.isFinite(nz)) return;
 
       const candidate = { x: nx, z: nz };
-      const hitCurb = clampCarToRoadNetwork(candidate);
+      const touchedEdge = constrainToRoadSoft(candidate);
       state.x = candidate.x;
       state.z = candidate.z;
-      if (hitCurb) {
-        state.speed *= -0.28;
-        if (curbCooldown <= 0) { curbCooldown = 1.2; showToast('Borne rouge/blanc — reste sur la route'); }
+      if (touchedEdge) {
+        state.speed *= 0.82;
+        if (curbCooldown <= 0) { curbCooldown = 1.6; showToast('Bordure de route'); }
       }
 
       recycleWorldAround(state.x, state.z);
@@ -919,11 +922,9 @@
         const tc = trafficCars[i], dx = state.x - tc.x, dz = state.z - tc.z, minD = state.radius + tc.radius, d2 = dx * dx + dz * dz;
         if (d2 < minD * minD && d2 > 0.0001) {
           const d = Math.sqrt(d2), overlap = minD - d, nxCol = dx / d, nzCol = dz / d;
-          state.x += nxCol * overlap * 0.75; state.z += nzCol * overlap * 0.75;
-          tc.x -= nxCol * overlap * 0.25; tc.z -= nzCol * overlap * 0.25;
-          clampCarToRoadNetwork(state);
-          clampCarToRoadNetwork(tc);
-          state.speed *= 0.45; tc.speed *= 0.45;
+          state.x += nxCol * overlap * 0.65; state.z += nzCol * overlap * 0.65;
+          tc.x -= nxCol * overlap * 0.35; tc.z -= nzCol * overlap * 0.35;
+          state.speed *= 0.72; tc.speed *= 0.72;
         }
       }
 
